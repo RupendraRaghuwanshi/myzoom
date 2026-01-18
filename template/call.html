@@ -1,83 +1,100 @@
 <!DOCTYPE html>
 <html lang="en">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Document</title>
-    </head>
-    <body>
-        <h2>Room: {{ room }}</h2>
-        <video id="local" autoplay muted playsinline></video>
-    <video id="remote" autoplay playsinline></video>
-    <button id="callBtn">Start Call</button>
-    <script>
-        const room = "{{ room }}";
-        const protocol =
-        window.location.protocol === "https:" ? "wss" : "ws";
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Video Call</title>
+</head>
+<body>
 
-    const ws = new WebSocket(
+<h2>Room: {{ room }}</h2>
+
+<video id="local" autoplay muted playsinline></video>
+<video id="remote" autoplay playsinline></video>
+
+<button id="callBtn">Start Call</button>
+
+<script>
+  const room = "{{ room }}";
+
+  const protocol = window.location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(
     `${protocol}://${window.location.host}/ws/call/${room}/`
-    );
+  );
 
+  let isCaller = false; // 🔴 MOST IMPORTANT FLAG
 
-    const pc = new RTCPeerConnection({
+  const pc = new RTCPeerConnection({
     iceServers: [
-        { urls: "stun:stun.l.google.com:19302" },
-        { urls: "stun:stun1.l.google.com:19302" }
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" }
     ]
-    });
+  });
 
-
-    navigator.mediaDevices.getUserMedia({video:true, audio:true})
+  // ================= LOCAL MEDIA =================
+  navigator.mediaDevices.getUserMedia({ video: true, audio: true })
     .then(stream => {
-    document.getElementById("local").srcObject = stream;
-    stream.getTracks().forEach(track => pc.addTrack(track, stream));
+      document.getElementById("local").srcObject = stream;
+      stream.getTracks().forEach(track => pc.addTrack(track, stream));
     });
 
-    pc.ontrack = e => {
-    document.getElementById("remote").srcObject = e.streams[0];
-    };
+  // ================= REMOTE MEDIA =================
+  pc.ontrack = (event) => {
+    document.getElementById("remote").srcObject = event.streams[0];
+  };
 
-    pc.onicecandidate = e => {
-    if (e.candidate) {
-        ws.send(JSON.stringify({'ice': e.candidate}));
+  // ================= ICE =================
+  pc.onicecandidate = (event) => {
+    if (event.candidate) {
+      ws.send(JSON.stringify({ ice: event.candidate }));
     }
-    
-    };
-    pc.onconnectionstatechange = () => {
+  };
+
+  pc.onconnectionstatechange = () => {
     console.log("P2P state:", pc.connectionState);
-    };
+  };
 
-    ws.onmessage = async e => {
-    const data = JSON.parse(e.data);
+  // ================= SIGNALING =================
+  ws.onmessage = async (event) => {
+    const data = JSON.parse(event.data);
 
-    if (data.offer) {
-        await pc.setRemoteDescription(data.offer);
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        ws.send(JSON.stringify({'answer': answer}));
+    // RECEIVER: offer aaya
+    if (data.offer && !isCaller) {
+      await pc.setRemoteDescription(data.offer);
+
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+
+      ws.send(JSON.stringify({ answer }));
     }
 
-    if (data.answer) {
-        await pc.setRemoteDescription(data.answer);
+    // CALLER: answer aaya
+    if (data.answer && isCaller) {
+      await pc.setRemoteDescription(data.answer);
     }
 
+    // ICE
     if (data.ice) {
+      try {
         await pc.addIceCandidate(data.ice);
+      } catch (err) {
+        console.error("ICE error", err);
+      }
     }
-    };
+  };
 
-    document.getElementById("callBtn").onclick = async () => {
+  // ================= START CALL =================
+  document.getElementById("callBtn").onclick = async () => {
+    if (isCaller) return; // safety
+
+    isCaller = true;
+
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
 
-    ws.send(JSON.stringify({
-        offer: offer
-    }));
-    };
-
-    </script>
-
+    ws.send(JSON.stringify({ offer }));
+  };
+</script>
 
 </body>
 </html>
