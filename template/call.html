@@ -1,25 +1,32 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Document</title>
-</head>
-<body>
-    <h2>Room: {{ room }}</h2>
-    <video id="local" autoplay muted></video>
-    <video id="remote" autoplay></video>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Document</title>
+    </head>
+    <body>
+        <h2>Room: {{ room }}</h2>
+        <video id="local" autoplay muted playsinline></video>
+    <video id="remote" autoplay playsinline></video>
+    <button id="callBtn">Start Call</button>
     <script>
-    const room = "{{ room }}";
-    const protocol =
-    window.location.protocol === "https:" ? "wss" : "ws";
+        const room = "{{ room }}";
+        const protocol =
+        window.location.protocol === "https:" ? "wss" : "ws";
 
     const ws = new WebSocket(
     `${protocol}://${window.location.host}/ws/call/${room}/`
     );
 
 
-    const pc = new RTCPeerConnection();
+    const pc = new RTCPeerConnection({
+    iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" }
+    ]
+    });
+
 
     navigator.mediaDevices.getUserMedia({video:true, audio:true})
     .then(stream => {
@@ -35,6 +42,10 @@
     if (e.candidate) {
         ws.send(JSON.stringify({'ice': e.candidate}));
     }
+    
+    };
+    pc.onconnectionstatechange = () => {
+    console.log("P2P state:", pc.connectionState);
     };
 
     ws.onmessage = async e => {
@@ -56,14 +67,17 @@
     }
     };
 
-    async function startCall() {
+    document.getElementById("callBtn").onclick = async () => {
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    ws.send(JSON.stringify({'offer': offer}));
-    }
+
+    ws.send(JSON.stringify({
+        offer: offer
+    }));
+    };
+
     </script>
 
-    <button onclick="startCall()">Start Call</button>
 
 </body>
 </html>
